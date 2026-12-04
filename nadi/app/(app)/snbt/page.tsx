@@ -153,7 +153,7 @@ export default function SnbtPage() {
                   onClick={() => selectPreset(i)}
                   className={cn(
                     "rounded-lg px-2 py-1 text-xs font-medium",
-                    presetIdx === i ? "bg-white shadow-sm text-ink" : "text-muted",
+                    presetIdx === i ? "bg-surface shadow-sm text-ink" : "text-muted",
                   )}
                 >
                   {p.label}

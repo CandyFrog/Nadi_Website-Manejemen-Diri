@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Moon, RotateCcw, Sun, Upload, User } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { useStore } from "@/lib/useStore";
 import { BACKUP_KEYS, exportAllJson, exportTasksCsv, exportTransactionsCsv, importAllJson } from "@/lib/backup";
+import { createSupabaseBrowser } from "@/lib/supabase/client";
 import { seedDemoData } from "@/lib/seed";
 
 export default function SettingsPage() {
@@ -13,12 +14,45 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    const onTheme = () => {
+      try {
+        const t = JSON.parse(localStorage.getItem("nadi:theme") || '"light"');
+        if (t === "light" || t === "dark") setTheme(t);
+      } catch {
+        /* ignore */
+      }
+    };
+    window.addEventListener("nadi:theme-change", onTheme);
+    return () => window.removeEventListener("nadi:theme-change", onTheme);
+  }, [setTheme]);
+
   if (!r1 || !r2) return <div className="h-64" />;
 
   const toggleTheme = (next: "light" | "dark") => {
-    setTheme(next);
+    localStorage.setItem("nadi:theme", JSON.stringify(next));
     document.documentElement.classList.toggle("dark", next === "dark");
+    setTheme(next);
     window.dispatchEvent(new Event("nadi:theme-change"));
+  };
+
+  const updateProfileName = (nextName: string) => {
+    setProfileName(nextName);
+    try {
+      localStorage.setItem("nadi:profile_name", JSON.stringify(nextName));
+    } catch {
+      /* ignore */
+    }
+    window.dispatchEvent(new Event("nadi:profile-change"));
+
+    const supabase = createSupabaseBrowser();
+    if (supabase && nextName.trim()) {
+      supabase.auth.getUser().then(({ data: { user } }) => {
+        if (user) {
+          supabase.from("profiles").update({ display_name: nextName.trim() }).eq("id", user.id);
+        }
+      });
+    }
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -65,7 +99,7 @@ export default function SettingsPage() {
               id="p-name"
               className="input"
               value={profileName}
-              onChange={(e) => setProfileName(e.target.value)}
+              onChange={(e) => updateProfileName(e.target.value)}
               placeholder="Nama kamu"
             />
           </div>

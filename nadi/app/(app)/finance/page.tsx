@@ -83,7 +83,7 @@ export default function FinancePage() {
                   key={t}
                   aria-pressed={form.type === t}
                   onClick={() => setForm({ ...form, type: t, category: (t === "out" ? OUT_CATS : IN_CATS)[0] })}
-                  className={cn("rounded-lg py-1.5 text-sm font-medium", form.type === t ? "bg-white shadow-sm" : "text-muted")}
+                  className={cn("rounded-lg py-1.5 text-sm font-medium", form.type === t ? "bg-surface text-ink shadow-sm" : "text-muted")}
                 >
                   {t === "out" ? "Pengeluaran" : "Pemasukan"}
                 </button>

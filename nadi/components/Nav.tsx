@@ -45,18 +45,20 @@ export default function Nav() {
           if (u.picture) setAvatar(u.picture);
           return;
         }
-        const p = JSON.parse(localStorage.getItem("nadi:profile_name") || '"Pengguna"');
-        if (typeof p === "string" && p.trim()) setProfile(p.trim());
-
-        const supabase = createSupabaseBrowser();
-        if (supabase) {
-          supabase.auth.getUser().then(({ data: { user } }) => {
-            if (!user) return;
-            const metaName = (user.user_metadata?.full_name as string) || user.email?.split("@")[0];
-            if (metaName) setProfile(metaName);
-            const pic = user.user_metadata?.avatar_url as string | undefined;
-            if (pic) setAvatar(pic);
-          });
+        const p = JSON.parse(localStorage.getItem("nadi:profile_name") || '""');
+        if (typeof p === "string" && p.trim()) {
+          setProfile(p.trim());
+        } else {
+          const supabase = createSupabaseBrowser();
+          if (supabase) {
+            supabase.auth.getUser().then(({ data: { user } }) => {
+              if (!user) return;
+              const metaName = (user.user_metadata?.full_name as string) || user.email?.split("@")[0];
+              if (metaName) setProfile(metaName);
+              const pic = user.user_metadata?.avatar_url as string | undefined;
+              if (pic) setAvatar(pic);
+            });
+          }
         }
       } catch {
         /* ignore */
@@ -64,7 +66,11 @@ export default function Nav() {
     };
     sync();
     window.addEventListener("nadi:theme-change", sync);
-    return () => window.removeEventListener("nadi:theme-change", sync);
+    window.addEventListener("nadi:profile-change", sync);
+    return () => {
+      window.removeEventListener("nadi:theme-change", sync);
+      window.removeEventListener("nadi:profile-change", sync);
+    };
   }, []);
 
   const toggleTheme = () => {
@@ -108,13 +114,13 @@ export default function Nav() {
           <kbd className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-[10px] font-semibold">Ctrl K</kbd>
         </button>
 
-        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
+        <nav className="no-scrollbar flex flex-1 flex-col gap-0.5 overflow-y-auto">
           {items.map(({ href, label, icon: Icon }) => (
             <Link
               key={href}
               href={href}
               className={cn(
-                "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all",
+                "flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all",
                 active(href)
                   ? "bg-gradient-to-r from-pink-500 to-amber-400 text-white shadow-md shadow-pink-500/20"
                   : "text-muted hover:bg-pink-50/70 hover:text-ink dark:hover:bg-pink-950/30",

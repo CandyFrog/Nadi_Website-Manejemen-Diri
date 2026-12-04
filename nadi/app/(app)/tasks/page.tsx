@@ -94,7 +94,7 @@ export default function TasksPage() {
             .filter((t) => t.status === col.key)
             .sort((a, b) => a.deadline.localeCompare(b.deadline));
           return (
-            <section key={col.key} className="rounded-3xl bg-white/60 p-3">
+            <section key={col.key} className="rounded-3xl border border-line bg-surface/65 p-3 backdrop-blur-md">
               <h2 className="mb-3 flex items-center justify-between px-2 text-sm font-semibold">
                 {col.label}
                 <span className="chip">{items.length}</span>

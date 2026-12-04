@@ -54,10 +54,10 @@ export function statusOf(log?: DayLog): DayStatus {
 
 // Class ditulis utuh supaya terdeteksi Tailwind.
 export const STATUS_CLASS: Record<DayStatus, string> = {
-  both: "bg-gold text-ink",
+  both: "bg-gold text-[#2D142C]",
   workout: "bg-leaf text-white",
   snbt: "bg-sky text-white",
-  rest: "bg-rest text-ink",
+  rest: "bg-rest text-[#2D142C] dark:bg-pink-900/50 dark:text-pink-100",
   none: "bg-paper text-ink",
 };
 

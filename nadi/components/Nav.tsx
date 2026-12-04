@@ -114,7 +114,7 @@ export default function Nav() {
           <kbd className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-[10px] font-semibold">Ctrl K</kbd>
         </button>
 
-        <nav className="no-scrollbar flex flex-1 flex-col gap-0.5 overflow-y-auto">
+        <nav className="thin-scrollbar flex flex-1 flex-col gap-0.5 overflow-y-auto pr-1">
           {items.map(({ href, label, icon: Icon }) => (
             <Link
               key={href}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Lock, Mail, ShieldCheck, User } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Lock, Mail, ShieldCheck, User } from "lucide-react";
 import { createSupabaseBrowser, isSupabaseEnabled } from "@/lib/supabase/client";
 
 const OAUTH_ERRORS: Record<string, string> = {
@@ -52,6 +52,7 @@ export default function LoginPage() {
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+  const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<"protected" | "oauth" | "local">("protected");
   const [requireUsername, setRequireUsername] = useState(false);
@@ -106,10 +107,7 @@ export default function LoginPage() {
           router.refresh();
           return;
         }
-        setTab("login");
-        setUsername(email.trim());
-        setPassword("");
-        setInfo("Pendaftaran berhasil! Cek inbox email kamu untuk verifikasi, lalu silakan masuk.");
+        setRegisteredEmail(email.trim());
         setLoading(false);
         return;
       }
@@ -381,6 +379,36 @@ export default function LoginPage() {
           </div>
         </form>
       </div>
+
+      {registeredEmail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm">
+          <div className="card w-full max-w-xs space-y-4 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-leaf/15 text-leaf">
+              <CheckCircle2 size={28} />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold">Pendaftaran Berhasil!</h2>
+              <p className="mt-1 text-sm text-muted">
+                Cek inbox email <b className="text-ink">{registeredEmail}</b> untuk verifikasi akun, lalu silakan masuk.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setTab("login");
+                setUsername(registeredEmail);
+                setPassword("");
+                setError("");
+                setInfo("");
+                setRegisteredEmail(null);
+              }}
+              className="btn btn-primary w-full"
+            >
+              Okay
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

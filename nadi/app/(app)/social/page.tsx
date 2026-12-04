@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Check, Copy, Dumbbell, Eye, EyeOff, Flame, BookOpen, ListChecks,
   Share2, Shield, UserPlus, Users, X,
 } from "lucide-react";
 import { Empty, PageHeader } from "@/components/ui";
 import { useStore } from "@/lib/useStore";
+import { createSupabaseBrowser } from "@/lib/supabase/client";
 import type { DayLog, FriendProfile, SocialPrivacy, StudySession, Task, TryoutScore } from "@/lib/types";
 import { MONTHS, cn, dateKey, streakOf, uid } from "@/lib/utils";
 
@@ -19,17 +20,145 @@ const DEFAULT_PRIVACY: SocialPrivacy = {
   shareTasks: true,
 };
 
+interface DbProfile {
+  id: string;
+  username: string;
+  display_name: string;
+  status_text: string;
+  share_stats: boolean;
+  share_workout: boolean;
+  share_snbt: boolean;
+  share_tasks: boolean;
+}
+
+interface DbStats {
+  user_id: string;
+  streak: number;
+  monthly_workouts: number;
+  monthly_snbt_days: number;
+  monthly_study_minutes: number;
+  tasks_done: number;
+  latest_tryout: number | null;
+}
+
 export default function SocialPage() {
   const [privacy, setPrivacy, r1] = useStore<SocialPrivacy>("social_privacy", DEFAULT_PRIVACY);
-  const [friends, setFriends, r2] = useStore<FriendProfile[]>("friends", []);
+  const [localFriends, setLocalFriends, r2] = useStore<FriendProfile[]>("friends", []);
   const [logs, , r3] = useStore<Record<string, DayLog>>("logs", {});
   const [study, , r4] = useStore<StudySession[]>("study", []);
   const [tasks, , r5] = useStore<Task[]>("tasks", []);
   const [tryouts, , r6] = useStore<TryoutScore[]>("tryouts", []);
   const [profileName, , r7] = useStore<string>("profile_name", "Pengguna");
 
+  const [cloudUserId, setCloudUserId] = useState<string | null>(null);
+  const [cloudFriends, setCloudFriends] = useState<FriendProfile[]>([]);
+  const [friendMsg, setFriendMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [friendInput, setFriendInput] = useState("");
   const [copied, setCopied] = useState(false);
+
+  const loadCloudSocial = useCallback(async (uidMe: string) => {
+    const supabase = createSupabaseBrowser();
+    if (!supabase) return;
+
+    const { data: myProf } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", uidMe)
+      .maybeSingle();
+
+    if (myProf) {
+      const p = myProf as DbProfile;
+      setPrivacy({
+        username: p.username,
+        statusText: p.status_text || "",
+        shareStats: p.share_stats,
+        shareWorkout: p.share_workout,
+        shareSnbt: p.share_snbt,
+        shareTasks: p.share_tasks,
+      });
+    }
+
+    const { data: ships } = await supabase
+      .from("friendships")
+      .select("id, requester_id, addressee_id, status")
+      .or(`requester_id.eq.${uidMe},addressee_id.eq.${uidMe}`);
+
+    if (!ships || ships.length === 0) {
+      setCloudFriends([]);
+      return;
+    }
+
+    const otherIds = ships.map((s) => (s.requester_id === uidMe ? s.addressee_id : s.requester_id));
+    const [{ data: profs }, { data: stats }] = await Promise.all([
+      supabase.from("profiles").select("*").in("id", otherIds),
+      supabase.from("user_stats").select("*").in("user_id", otherIds),
+    ]);
+
+    const profMap = new Map<string, DbProfile>((profs || []).map((p) => [p.id as string, p as DbProfile]));
+    const statMap = new Map<string, DbStats>((stats || []).map((s) => [s.user_id as string, s as DbStats]));
+
+    const mapped: FriendProfile[] = ships
+      .filter((s) => !(s.status === "pending" && s.requester_id === uidMe)) // tampilkan accepted + incoming pending
+      .map((s) => {
+        const otherId = s.requester_id === uidMe ? s.addressee_id : s.requester_id;
+        const p = profMap.get(otherId);
+        const st = statMap.get(otherId);
+        return {
+          id: s.id as string,
+          username: p?.username || "pengguna",
+          displayName: p?.display_name || p?.username || "Teman",
+          statusText: p?.status_text || "",
+          status: s.status as "accepted" | "pending",
+          shareStats: p?.share_stats ?? false,
+          shareWorkout: p?.share_workout ?? false,
+          shareSnbt: p?.share_snbt ?? false,
+          shareTasks: p?.share_tasks ?? false,
+          stats: {
+            streak: st?.streak ?? 0,
+            monthlyWorkouts: st?.monthly_workouts ?? 0,
+            monthlySnbtDays: st?.monthly_snbt_days ?? 0,
+            monthlyStudyMinutes: st?.monthly_study_minutes ?? 0,
+            tasksDone: st?.tasks_done ?? 0,
+            latestTryout: st?.latest_tryout ?? undefined,
+          },
+        };
+      });
+
+    setCloudFriends(mapped);
+  }, [setPrivacy]);
+
+  useEffect(() => {
+    const supabase = createSupabaseBrowser();
+    if (!supabase) return;
+
+    let ch1: ReturnType<typeof supabase.channel> | null = null;
+    let ch2: ReturnType<typeof supabase.channel> | null = null;
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return;
+      setCloudUserId(user.id);
+      loadCloudSocial(user.id);
+
+      ch1 = supabase
+        .channel(`nadi-friendships-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, () => {
+          loadCloudSocial(user.id);
+        })
+        .subscribe();
+
+      ch2 = supabase
+        .channel(`nadi-user-stats-${user.id}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "user_stats" }, () => {
+          loadCloudSocial(user.id);
+        })
+        .subscribe();
+    });
+
+    return () => {
+      if (ch1) supabase.removeChannel(ch1);
+      if (ch2) supabase.removeChannel(ch2);
+    };
+  }, [loadCloudSocial]);
 
   if (!(r1 && r2 && r3 && r4 && r5 && r6 && r7)) return <div className="h-64" />;
 
@@ -51,21 +180,55 @@ export default function SocialPage() {
   const tasksDone = tasks.filter((t) => t.status === "done").length;
   const latestTryout = [...tryouts].sort((a, b) => a.date.localeCompare(b.date)).pop()?.score;
 
+  const friends = cloudUserId ? cloudFriends : localFriends;
   const accepted = friends.filter((f) => f.status === "accepted");
   const pending = friends.filter((f) => f.status === "pending");
 
-  const addFriend = (e: React.FormEvent) => {
+  const addFriend = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = friendInput.trim().replace(/^@/, "");
+    setFriendMsg(null);
+    const clean = friendInput.trim().replace(/^@/, "").toLowerCase();
     if (!clean) return;
-    if (friends.some((f) => f.username.toLowerCase() === clean.toLowerCase())) {
+
+    if (cloudUserId) {
+      const supabase = createSupabaseBrowser();
+      if (!supabase) return;
+      const { data: target } = await supabase
+        .from("profiles")
+        .select("id, username")
+        .eq("username", clean)
+        .maybeSingle();
+
+      if (!target) {
+        setFriendMsg({ ok: false, text: `Username @${clean} tidak ditemukan.` });
+        return;
+      }
+      if (target.id === cloudUserId) {
+        setFriendMsg({ ok: false, text: "Tidak bisa menambahkan diri sendiri." });
+        return;
+      }
+      const { error } = await supabase.from("friendships").insert({
+        requester_id: cloudUserId,
+        addressee_id: target.id,
+        status: "pending",
+      });
+      if (error) {
+        setFriendMsg({ ok: false, text: "Permintaan sudah dikirim atau kalian sudah berteman." });
+      } else {
+        setFriendMsg({ ok: true, text: `Permintaan pertemanan dikirim ke @${clean}!` });
+        setFriendInput("");
+      }
+      return;
+    }
+
+    if (localFriends.some((f) => f.username.toLowerCase() === clean)) {
       setFriendInput("");
       return;
     }
-    setFriends([
+    setLocalFriends([
       {
         id: uid(),
-        username: clean.toLowerCase(),
+        username: clean,
         displayName: clean,
         statusText: "Baru bergabung di Nadi",
         status: "accepted",
@@ -81,16 +244,32 @@ export default function SocialPage() {
           tasksDone: Math.floor(Math.random() * 10) + 1,
         },
       },
-      ...friends,
+      ...localFriends,
     ]);
     setFriendInput("");
   };
 
-  const acceptFriend = (id: string) =>
-    setFriends(friends.map((f) => (f.id === id ? { ...f, status: "accepted" } : f)));
+  const acceptFriend = async (id: string) => {
+    if (cloudUserId) {
+      const supabase = createSupabaseBrowser();
+      if (!supabase) return;
+      await supabase.from("friendships").update({ status: "accepted" }).eq("id", id);
+      loadCloudSocial(cloudUserId);
+      return;
+    }
+    setLocalFriends(localFriends.map((f) => (f.id === id ? { ...f, status: "accepted" } : f)));
+  };
 
-  const removeFriend = (id: string) =>
-    setFriends(friends.filter((f) => f.id !== id));
+  const removeFriend = async (id: string) => {
+    if (cloudUserId) {
+      const supabase = createSupabaseBrowser();
+      if (!supabase) return;
+      await supabase.from("friendships").delete().eq("id", id);
+      loadCloudSocial(cloudUserId);
+      return;
+    }
+    setLocalFriends(localFriends.filter((f) => f.id !== id));
+  };
 
   const copySummary = async () => {
     const lines = [
@@ -109,7 +288,11 @@ export default function SocialPage() {
     <>
       <PageHeader
         title="Sosial & Teman"
-        subtitle="Bagikan stat bulananmu seperti Spotify Friend Activity, dengan kontrol privasi penuh."
+        subtitle={
+          cloudUserId
+            ? "Terhubung ke Supabase Realtime — stat dan aktivitas teman tersinkron otomatis."
+            : "Bagikan stat bulananmu seperti Spotify Friend Activity, dengan kontrol privasi penuh."
+        }
       />
 
       <div className="grid gap-5 lg:grid-cols-3">
@@ -226,20 +409,27 @@ export default function SocialPage() {
 
         {/* Right: Add Friend + Friend Activity */}
         <div className="space-y-4 lg:col-span-2">
-          <form onSubmit={addFriend} className="card flex flex-wrap items-end gap-2">
-            <div className="min-w-[200px] flex-1">
-              <label htmlFor="add-f" className="label">Tambah teman lewat username</label>
-              <input
-                id="add-f"
-                className="input"
-                placeholder="mis. @raka.dev"
-                value={friendInput}
-                onChange={(e) => setFriendInput(e.target.value)}
-              />
+          <form onSubmit={addFriend} className="card space-y-2">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[200px] flex-1">
+                <label htmlFor="add-f" className="label">Tambah teman lewat username</label>
+                <input
+                  id="add-f"
+                  className="input"
+                  placeholder="mis. @raka.dev"
+                  value={friendInput}
+                  onChange={(e) => setFriendInput(e.target.value)}
+                />
+              </div>
+              <button className="btn btn-primary" disabled={!friendInput.trim()}>
+                <UserPlus size={16} /> Tambah Teman
+              </button>
             </div>
-            <button className="btn btn-primary" disabled={!friendInput.trim()}>
-              <UserPlus size={16} /> Tambah Teman
-            </button>
+            {friendMsg && (
+              <p className={cn("text-xs font-medium", friendMsg.ok ? "text-leaf" : "text-danger")}>
+                {friendMsg.text}
+              </p>
+            )}
           </form>
 
           {pending.length > 0 && (
@@ -273,7 +463,7 @@ export default function SocialPage() {
             </div>
 
             {accepted.length === 0 ? (
-              <Empty>Belum ada teman. Tambahkan teman di atas atau muat data contoh di Pengaturan.</Empty>
+              <Empty>Belum ada teman. Bagikan username @{privacy.username} atau tambah teman di atas.</Empty>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
                 {accepted.map((f) => (

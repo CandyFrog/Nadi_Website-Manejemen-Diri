@@ -8,6 +8,7 @@ import {
   Moon, Search, Settings, StickyNote, Sun, Target, Users, Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { createSupabaseBrowser } from "@/lib/supabase/client";
 
 const items = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -46,6 +47,17 @@ export default function Nav() {
         }
         const p = JSON.parse(localStorage.getItem("nadi:profile_name") || '"Pengguna"');
         if (typeof p === "string" && p.trim()) setProfile(p.trim());
+
+        const supabase = createSupabaseBrowser();
+        if (supabase) {
+          supabase.auth.getUser().then(({ data: { user } }) => {
+            if (!user) return;
+            const metaName = (user.user_metadata?.full_name as string) || user.email?.split("@")[0];
+            if (metaName) setProfile(metaName);
+            const pic = user.user_metadata?.avatar_url as string | undefined;
+            if (pic) setAvatar(pic);
+          });
+        }
       } catch {
         /* ignore */
       }

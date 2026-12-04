@@ -38,6 +38,15 @@ create table if not exists user_stats (
   updated_at timestamptz default now()
 );
 
+-- 3b. Penyimpanan sinkronisasi per-key (dipakai langsung oleh useStore untuk real-time sync)
+create table if not exists user_data (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  key text not null,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, key)
+);
+
 -- 4. Data pribadi per user
 create table if not exists tasks (
   id uuid primary key default gen_random_uuid(),
@@ -159,19 +168,55 @@ end $$;
 
 -- RLS untuk profiles, friendships, dan user_stats
 alter table profiles enable row level security;
+drop policy if exists "profiles readable by authenticated" on profiles;
 create policy "profiles readable by authenticated" on profiles
   for select to authenticated using (true);
+drop policy if exists "own profile write" on profiles;
 create policy "own profile write" on profiles
   for all using (id = auth.uid()) with check (id = auth.uid());
 
 alter table friendships enable row level security;
-create policy "own friendships" on friendships
-  for all using (requester_id = auth.uid() or addressee_id = auth.uid())
-  with check (requester_id = auth.uid());
+drop policy if exists "own friendships" on friendships;
+drop policy if exists "own friendships select" on friendships;
+create policy "own friendships select" on friendships
+  for select to authenticated using (requester_id = auth.uid() or addressee_id = auth.uid());
+drop policy if exists "own friendships insert" on friendships;
+create policy "own friendships insert" on friendships
+  for insert to authenticated with check (requester_id = auth.uid());
+drop policy if exists "own friendships update" on friendships;
+create policy "own friendships update" on friendships
+  for update to authenticated using (requester_id = auth.uid() or addressee_id = auth.uid());
+drop policy if exists "own friendships delete" on friendships;
+create policy "own friendships delete" on friendships
+  for delete to authenticated using (requester_id = auth.uid() or addressee_id = auth.uid());
+
+alter table user_data enable row level security;
+drop policy if exists "own user_data" on user_data;
+create policy "own user_data" on user_data
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Aktifkan Realtime untuk sinkronisasi langsung antar tab/perangkat & teman
+do $$
+begin
+  alter publication supabase_realtime add table user_data;
+exception when duplicate_object then null;
+end $$;
+do $$
+begin
+  alter publication supabase_realtime add table user_stats;
+exception when duplicate_object then null;
+end $$;
+do $$
+begin
+  alter publication supabase_realtime add table friendships;
+exception when duplicate_object then null;
+end $$;
 
 alter table user_stats enable row level security;
+drop policy if exists "own stats write" on user_stats;
 create policy "own stats write" on user_stats
   for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "friends can read shared stats" on user_stats;
 create policy "friends can read shared stats" on user_stats
   for select to authenticated using (
     user_id = auth.uid()

@@ -3,15 +3,42 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock, Mail, ShieldCheck, User } from "lucide-react";
+import { createSupabaseBrowser, isSupabaseEnabled } from "@/lib/supabase/client";
 
 const OAUTH_ERRORS: Record<string, string> = {
-  google_not_configured: "Google OAuth belum dikonfigurasi di .env.local.",
+  google_not_configured: "Google OAuth belum dikonfigurasi.",
   oauth_cancelled: "Login Google dibatalkan.",
   oauth_state: "Sesi OAuth tidak valid atau kadaluarsa. Coba lagi.",
-  oauth_token: "Gagal menukar token Google. Cek Redirect URI di Google Cloud Console.",
+  oauth_token: "Gagal menukar token Google.",
   oauth_user: "Gagal mengambil profil Google.",
   unauthorized_email: "Email Google ini tidak diizinkan mengakses dashboard.",
 };
+
+async function ensureProfile(displayName: string, email: string) {
+  const supabase = createSupabaseBrowser();
+  if (!supabase) return;
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
+
+  const { data: existing } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (!existing) {
+    const base = (email.split("@")[0] || displayName || "user")
+      .toLowerCase()
+      .replace(/[^a-z0-9._]/g, "");
+    const suffix = user.id.slice(0, 4);
+    await supabase.from("profiles").insert({
+      id: user.id,
+      username: `${base || "nadi"}.${suffix}`,
+      display_name: displayName || email.split("@")[0] || "Pengguna",
+      avatar_url: (user.user_metadata?.avatar_url as string) || "",
+    });
+  }
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,11 +49,13 @@ export default function LoginPage() {
   const [showPw, setShowPw] = useState(false);
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<"protected" | "oauth" | "local">("protected");
   const [requireUsername, setRequireUsername] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [nextPath, setNextPath] = useState("/");
+  const supaEnabled = isSupabaseEnabled();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -49,7 +78,64 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setInfo("");
 
+    const supabase = createSupabaseBrowser();
+    if (supabase) {
+      if (tab === "register") {
+        const { data, error: signUpErr } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            data: { full_name: username.trim() },
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
+          },
+        });
+        if (signUpErr) {
+          setError(signUpErr.message);
+          setLoading(false);
+          return;
+        }
+        if (data.session) {
+          await ensureProfile(username.trim(), email.trim());
+          localStorage.setItem("nadi:profile_name", JSON.stringify(username.trim()));
+          router.replace(nextPath);
+          router.refresh();
+          return;
+        }
+        setInfo("Pendaftaran berhasil! Cek inbox email kamu untuk konfirmasi akun sebelum masuk.");
+        setLoading(false);
+        return;
+      }
+
+      // Login via Supabase Auth
+      const loginEmail = username.trim();
+      const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+        email: loginEmail,
+        password,
+      });
+
+      if (!signInErr && signInData.user) {
+        const displayName =
+          (signInData.user.user_metadata?.full_name as string) ||
+          loginEmail.split("@")[0] ||
+          "Pengguna";
+        await ensureProfile(displayName, signInData.user.email || loginEmail);
+        localStorage.setItem("nadi:profile_name", JSON.stringify(displayName));
+        router.replace(nextPath);
+        router.refresh();
+        return;
+      }
+
+      // Jika bukan email / gagal di Supabase, tampilkan error (kecuali fallback APP_PASSWORD)
+      if (loginEmail.includes("@") || mode !== "protected") {
+        setError(signInErr?.message === "Invalid login credentials" ? "Email atau password salah." : (signInErr?.message || "Gagal masuk."));
+        setLoading(false);
+        return;
+      }
+    }
+
+    // Fallback lokal / APP_PASSWORD
     const endpoint = tab === "register" ? "/api/register" : "/api/login";
     const payload =
       tab === "register"
@@ -101,6 +187,7 @@ export default function LoginPage() {
                 onClick={() => {
                   setTab(t);
                   setError("");
+                  setInfo("");
                 }}
                 className={`rounded-lg py-1.5 text-sm font-semibold transition-all ${
                   tab === t
@@ -119,10 +206,12 @@ export default function LoginPage() {
             </h1>
             <p className="mt-1 text-sm text-muted">
               {tab === "register"
-                ? "Daftar cepat untuk mulai mengelola aktivitasmu."
-                : mode === "local"
-                  ? "Mode lokal aktif. Masukkan nama panggilanmu untuk mulai."
-                  : "Pilih metode masuk untuk mengakses data pribadimu."}
+                ? "Daftar untuk sinkronisasi cloud & fitur sosial dengan teman."
+                : supaEnabled
+                  ? "Masuk dengan akun Supabase kamu untuk sinkronisasi real-time."
+                  : mode === "local"
+                    ? "Mode lokal aktif. Masukkan nama panggilanmu untuk mulai."
+                    : "Masuk untuk mengakses data pribadimu."}
             </p>
           </div>
 
@@ -150,18 +239,29 @@ export default function LoginPage() {
 
           <div>
             <label htmlFor="user" className="label">
-              {tab === "register" ? "Nama Lengkap" : requireUsername ? "Username / Email" : "Email / Username"}
+              {tab === "register"
+                ? "Nama Lengkap"
+                : supaEnabled
+                  ? "Email"
+                  : requireUsername
+                    ? "Username / Email"
+                    : "Email / Username"}
             </label>
             <div className="relative">
-              <User size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              {tab === "login" && supaEnabled ? (
+                <Mail size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              ) : (
+                <User size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              )}
               <input
                 id="user"
+                type={tab === "login" && supaEnabled ? "email" : "text"}
                 className="input pl-9"
-                placeholder={tab === "register" ? "mis. Izar" : "email@contoh.com atau Izar"}
-                autoComplete="username"
+                placeholder={tab === "register" ? "mis. Izar" : "kamu@gmail.com"}
+                autoComplete={tab === "login" && supaEnabled ? "email" : "username"}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                required={tab === "register" || requireUsername}
+                required={tab === "register" || supaEnabled || requireUsername}
               />
             </div>
           </div>
@@ -185,7 +285,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          {(tab === "register" || mode !== "local") && (
+          {(tab === "register" || supaEnabled || mode !== "local") && (
             <div>
               <label htmlFor="pw" className="label">
                 Password {tab === "register" && <span className="text-[11px] text-muted">(min. 6 karakter)</span>}
@@ -199,7 +299,7 @@ export default function LoginPage() {
                   autoComplete={tab === "register" ? "new-password" : "current-password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  required={tab === "register" || mode === "protected"}
+                  required={tab === "register" || supaEnabled || mode === "protected"}
                 />
                 <button
                   type="button"
@@ -213,7 +313,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          {tab === "login" && mode === "protected" && (
+          {tab === "login" && !supaEnabled && mode === "protected" && (
             <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
               <input
                 type="checkbox"
@@ -231,26 +331,32 @@ export default function LoginPage() {
             </p>
           )}
 
+          {info && (
+            <p role="status" className="rounded-xl bg-leaf/15 px-3 py-2 text-xs font-medium text-leaf">
+              {info}
+            </p>
+          )}
+
           <button
             className="btn btn-primary w-full"
             disabled={
               loading ||
               (tab === "register" && (!username.trim() || !email.trim() || password.length < 6)) ||
-              (tab === "login" && mode === "protected" && !password)
+              (tab === "login" && (supaEnabled || mode === "protected") && !password)
             }
           >
             {loading
               ? "Memproses..."
               : tab === "register"
                 ? "Daftar Sekarang"
-                : mode === "local"
+                : !supaEnabled && mode === "local"
                   ? "Lanjut ke Dashboard"
                   : "Masuk"}
           </button>
 
           <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-muted">
             <ShieldCheck size={13} className="text-leaf" />
-            <span>Sesi terenkripsi HMAC-SHA256 &amp; scrypt</span>
+            <span>{supaEnabled ? "Terhubung ke Supabase Auth & PostgreSQL" : "Sesi terenkripsi HMAC-SHA256 & scrypt"}</span>
           </div>
         </form>
       </div>

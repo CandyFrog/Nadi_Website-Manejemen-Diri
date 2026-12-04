@@ -12,6 +12,8 @@ const OAUTH_ERRORS: Record<string, string> = {
   oauth_token: "Gagal menukar token Google.",
   oauth_user: "Gagal mengambil profil Google.",
   unauthorized_email: "Email Google ini tidak diizinkan mengakses dashboard.",
+  access_denied: "Link verifikasi sudah kadaluarsa atau sudah pernah dipakai. Coba masuk langsung atau daftar ulang.",
+  otp_expired: "Link verifikasi email sudah kadaluarsa. Silakan daftar ulang atau coba masuk.",
 };
 
 async function ensureProfile(displayName: string, email: string) {
@@ -59,8 +61,9 @@ export default function LoginPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const errCode = params.get("error");
-    if (errCode) setError(OAUTH_ERRORS[errCode] || "Gagal login dengan Google.");
+    const errCode = params.get("error_code") || params.get("error");
+    const errDesc = params.get("error_description");
+    if (errCode) setError(OAUTH_ERRORS[errCode] || errDesc || "Terjadi kesalahan saat autentikasi.");
     const n = params.get("next");
     if (n && n.startsWith("/")) setNextPath(n);
 
@@ -103,7 +106,10 @@ export default function LoginPage() {
           router.refresh();
           return;
         }
-        setInfo("Pendaftaran berhasil! Cek inbox email kamu untuk konfirmasi akun sebelum masuk.");
+        setTab("login");
+        setUsername(email.trim());
+        setPassword("");
+        setInfo("Pendaftaran berhasil! Cek inbox email kamu untuk verifikasi, lalu silakan masuk.");
         setLoading(false);
         return;
       }
@@ -179,27 +185,6 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={submit} className="card space-y-4">
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-paper p-1">
-            {(["login", "register"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => {
-                  setTab(t);
-                  setError("");
-                  setInfo("");
-                }}
-                className={`rounded-lg py-1.5 text-sm font-semibold transition-all ${
-                  tab === t
-                    ? "bg-surface text-ink shadow-sm"
-                    : "text-muted hover:text-ink"
-                }`}
-              >
-                {t === "login" ? "Masuk" : "Daftar"}
-              </button>
-            ))}
-          </div>
-
           <div>
             <h1 className="text-xl font-bold tracking-tight">
               {tab === "register" ? "Buat Akun Baru" : "Masuk ke Dashboard"}
@@ -353,6 +338,42 @@ export default function LoginPage() {
                   ? "Lanjut ke Dashboard"
                   : "Masuk"}
           </button>
+
+          <p className="text-center text-xs text-muted">
+            {tab === "login" ? (
+              <>
+                Belum punya akun?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("register");
+                    setUsername("");
+                    setPassword("");
+                    setError("");
+                    setInfo("");
+                  }}
+                  className="font-semibold text-pink-600 hover:underline dark:text-pink-400"
+                >
+                  Daftar dulu
+                </button>
+              </>
+            ) : (
+              <>
+                Sudah punya akun?{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("login");
+                    setError("");
+                    setInfo("");
+                  }}
+                  className="font-semibold text-pink-600 hover:underline dark:text-pink-400"
+                >
+                  Masuk di sini
+                </button>
+              </>
+            )}
+          </p>
 
           <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-muted">
             <ShieldCheck size={13} className="text-leaf" />

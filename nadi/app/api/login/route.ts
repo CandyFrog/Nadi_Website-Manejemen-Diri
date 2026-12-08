@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { COOKIE, USER_COOKIE, createSessionToken, safeEqual } from "@/lib/auth";
+import { isSmtpEnabled } from "@/lib/mailer";
 import { findUserByEmailOrName, verifyPassword } from "@/lib/users";
 
-// Simple in-memory rate limit per IP
 const attempts = new Map<string, { count: number; until: number }>();
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 60_000;
@@ -12,9 +12,10 @@ export async function GET() {
   const hasUsername = Boolean(process.env.APP_USERNAME);
   const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
   return NextResponse.json({
-    mode: hasPassword ? "protected" : googleEnabled ? "oauth" : "local",
+    mode: hasPassword || isSmtpEnabled() ? "protected" : googleEnabled ? "oauth" : "local",
     requireUsername: hasUsername,
     googleEnabled,
+    smtpEnabled: isSmtpEnabled(),
   });
 }
 
@@ -39,13 +40,22 @@ export async function POST(req: Request) {
     );
   }
 
-  // 1. Cek akun yang terdaftar lewat Register (data/users.json)
   const identifier = (body.username ?? "").trim();
   const registered = identifier ? findUserByEmailOrName(identifier) : undefined;
   if (registered && body.password && verifyPassword(body.password, registered.passwordHash)) {
+    if (isSmtpEnabled() && registered.verified === false) {
+      return NextResponse.json(
+        { ok: false, error: "Email belum diverifikasi. Cek inbox email kamu dulu." },
+        { status: 403 },
+      );
+    }
+
     attempts.delete(ip);
     const maxAge = body.remember ? 60 * 60 * 24 * 30 : 60 * 60 * 12;
-    const token = await createSessionToken(registered.name, maxAge);
+    const token = await createSessionToken(registered.name, maxAge, {
+      id: registered.id,
+      email: registered.email,
+    });
     const res = NextResponse.json({ ok: true, username: registered.name });
     res.cookies.set(COOKIE, token, {
       httpOnly: true,
@@ -56,7 +66,7 @@ export async function POST(req: Request) {
     });
     res.cookies.set(
       USER_COOKIE,
-      JSON.stringify({ name: registered.name, email: registered.email, picture: "" }),
+      JSON.stringify({ name: registered.name, email: registered.email, picture: registered.picture || "" }),
       {
         httpOnly: false,
         sameSite: "lax",
@@ -68,9 +78,8 @@ export async function POST(req: Request) {
     return res;
   }
 
-  // 2. Fallback ke APP_PASSWORD di .env.local (single-user)
   if (!expectedPassword) {
-    return NextResponse.json({ ok: true, mode: "local" });
+    return NextResponse.json({ ok: false, error: "Email/username atau password salah." }, { status: 401 });
   }
 
   const userOk = !expectedUser || safeEqual(identifier, expectedUser);
@@ -108,5 +117,16 @@ export async function POST(req: Request) {
     path: "/",
     ...(body.remember ? { maxAge } : {}),
   });
+  res.cookies.set(
+    USER_COOKIE,
+    JSON.stringify({ name: displayUser, email: "", picture: "" }),
+    {
+      httpOnly: false,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      ...(body.remember ? { maxAge } : {}),
+    },
+  );
   return res;
 }

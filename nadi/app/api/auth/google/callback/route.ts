@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { COOKIE, USER_COOKIE, createSessionToken } from "@/lib/auth";
-
-export const runtime = "edge";
+import { upsertGoogleUser } from "@/lib/users";
 
 export async function GET(req: NextRequest) {
   const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -65,8 +64,12 @@ export async function GET(req: NextRequest) {
   }
 
   const displayName = profile.name || profile.email || "Pengguna";
+  const savedUser = upsertGoogleUser(displayName, profile.email || "", profile.picture || "");
   const maxAge = 60 * 60 * 24 * 30;
-  const session = await createSessionToken(displayName, maxAge);
+  const session = await createSessionToken(savedUser.name, maxAge, {
+    id: savedUser.id,
+    email: savedUser.email,
+  });
 
   const nextPath = encodedNext ? decodeURIComponent(encodedNext) : "/";
   const safeNext = nextPath.startsWith("/") ? nextPath : "/";

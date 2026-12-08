@@ -4,7 +4,6 @@ import Link from "next/link";
 import { BookOpen, CalendarClock, Check, Dumbbell, Flame, ListTodo, Sparkles, Target as TargetIcon, Timer, Wallet } from "lucide-react";
 import { Empty, PageHeader } from "@/components/ui";
 import { useStore } from "@/lib/useStore";
-import { seedDemoData } from "@/lib/seed";
 import type { CalendarEvent, DayLog, Goal, Routine, Task, Transaction } from "@/lib/types";
 import {
   DAYS_LONG, MONTHS, STATUS_CLASS, cn, countdownLabel, dateKey, daysLeft, rupiah, statusOf, streakOf,
@@ -64,17 +63,6 @@ export default function Dashboard() {
         subtitle="Ringkasan aktivitas, dompet, dan targetmu hari ini."
         action={
           <div className="flex flex-wrap items-center gap-2">
-            {isEmpty && (
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  seedDemoData();
-                  location.reload();
-                }}
-              >
-                <Sparkles size={15} /> Isi data contoh
-              </button>
-            )}
             <Link href="/snbt" className="btn btn-ghost text-xs">
               <Timer size={14} className="text-pink-500" /> Mulai Fokus
             </Link>

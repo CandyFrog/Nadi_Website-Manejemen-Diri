@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { COOKIE, USER_COOKIE, createSessionToken } from "@/lib/auth";
-import { createUser } from "@/lib/users";
+import { createVerifyToken } from "@/lib/auth";
+import { isSmtpEnabled, sendVerificationEmail } from "@/lib/mailer";
+import { createUser, findUserByEmailOrName, hashPassword } from "@/lib/users";
 
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as {
@@ -10,7 +11,7 @@ export async function POST(req: Request) {
   };
 
   const name = (body.name ?? "").trim();
-  const email = (body.email ?? "").trim();
+  const email = (body.email ?? "").trim().toLowerCase();
   const password = body.password ?? "";
 
   if (!name || !email || !email.includes("@")) {
@@ -20,34 +21,33 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Password minimal 6 karakter." }, { status: 400 });
   }
 
-  const created = createUser(name, email, password);
+  const existing = findUserByEmailOrName(email);
+  if (existing && existing.verified) {
+    return NextResponse.json({ ok: false, error: "Email sudah terdaftar. Silakan masuk." }, { status: 409 });
+  }
+
+  const passwordHash = hashPassword(password);
+  const smtpReady = isSmtpEnabled();
+
+  if (smtpReady) {
+    createUser(name, email, passwordHash, { isHashed: true, verified: false });
+    const token = await createVerifyToken({ name, email, passwordHash });
+    const verifyUrl = new URL(`/api/auth/verify?token=${encodeURIComponent(token)}`, req.url).toString();
+    try {
+      await sendVerificationEmail(email, name, verifyUrl);
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: err instanceof Error ? err.message : "Gagal mengirim email verifikasi." },
+        { status: 500 },
+      );
+    }
+    return NextResponse.json({ ok: true, needsVerification: true, email });
+  }
+
+  // Jika SMTP belum diisi di .env, langsung aktifkan akun
+  const created = createUser(name, email, passwordHash, { isHashed: true, verified: true });
   if (!created.ok) {
     return NextResponse.json({ ok: false, error: created.error }, { status: 409 });
   }
-
-  const maxAge = 60 * 60 * 24 * 30;
-  const token = await createSessionToken(created.user.name, maxAge);
-  const res = NextResponse.json({ ok: true, username: created.user.name });
-
-  res.cookies.set(COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge,
-  });
-
-  res.cookies.set(
-    USER_COOKIE,
-    JSON.stringify({ name: created.user.name, email: created.user.email, picture: "" }),
-    {
-      httpOnly: false,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge,
-    },
-  );
-
-  return res;
+  return NextResponse.json({ ok: true, needsVerification: false, email });
 }

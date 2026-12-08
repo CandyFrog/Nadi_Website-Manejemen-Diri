@@ -84,3 +84,26 @@ export function streakOf(logs: Record<string, DayLog>) {
   }
   return n;
 }
+
+export interface SessionUserInfo {
+  name: string;
+  email: string;
+  picture: string;
+}
+
+/** Baca info user dari cookie `nadi_user` di browser (jika sudah login). */
+export function getCookieUser(): SessionUserInfo | null {
+  if (typeof document === "undefined") return null;
+  try {
+    const match = document.cookie.match(/(?:^|; )nadi_user=([^;]*)/);
+    if (!match) return null;
+    const parsed = JSON.parse(decodeURIComponent(match[1])) as Partial<SessionUserInfo>;
+    return {
+      name: parsed.name || "",
+      email: parsed.email || "",
+      picture: parsed.picture || "",
+    };
+  } catch {
+    return null;
+  }
+}

@@ -1,4 +1,4 @@
-// Dipakai di middleware & route handler (Edge runtime) — pakai Web Crypto.
+// Dipakai di middleware & route handler (Edge/Node runtime) — pakai Web Crypto.
 export const COOKIE = "nadi_session";
 export const USER_COOKIE = "nadi_user";
 
@@ -13,14 +13,17 @@ export function getAuthSecret() {
   return (
     process.env.AUTH_SECRET ||
     process.env.GOOGLE_CLIENT_SECRET ||
+    process.env.SMTP_APP_PASSWORD ||
     process.env.APP_PASSWORD ||
-    ""
+    "nadi-fallback-secret"
   );
 }
 
 export function isAuthEnabled() {
   return Boolean(
     process.env.APP_PASSWORD ||
+      process.env.AUTH_SECRET ||
+      process.env.SMTP_USER ||
       (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
   );
 }
@@ -48,15 +51,30 @@ export function safeEqual(a: string, b: string) {
   return diff === 0;
 }
 
-export async function createSessionToken(username: string, maxAgeSec: number) {
+export interface SessionPayload {
+  u: string;
+  id?: string;
+  email?: string;
+  exp: number;
+}
+
+export async function createSessionToken(
+  username: string,
+  maxAgeSec: number,
+  extra?: { id?: string; email?: string },
+) {
   const secret = getAuthSecret();
   const exp = Math.floor(Date.now() / 1000) + maxAgeSec;
-  const payload = btoa(JSON.stringify({ u: username, exp }));
+  const payload = btoa(
+    JSON.stringify({ u: username, id: extra?.id, email: extra?.email, exp }),
+  );
   const sig = await sign(payload, `${secret}::nadi-session-secret`);
   return `${payload}.${sig}`;
 }
 
-export async function verifySessionToken(token: string | undefined): Promise<{ u: string } | null> {
+export async function verifySessionToken(
+  token: string | undefined,
+): Promise<SessionPayload | null> {
   const secret = getAuthSecret();
   if (!token || !secret) return null;
   const parts = token.split(".");
@@ -65,9 +83,50 @@ export async function verifySessionToken(token: string | undefined): Promise<{ u
   const expectedSig = await sign(payload, `${secret}::nadi-session-secret`);
   if (!safeEqual(sig, expectedSig)) return null;
   try {
-    const parsed = JSON.parse(atob(payload)) as { u?: string; exp?: number };
+    const parsed = JSON.parse(atob(payload)) as Partial<SessionPayload>;
     if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return null;
-    return { u: parsed.u || "Pengguna" };
+    return {
+      u: parsed.u || "Pengguna",
+      id: parsed.id,
+      email: parsed.email,
+      exp: parsed.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function createVerifyToken(data: {
+  name: string;
+  email: string;
+  passwordHash: string;
+}) {
+  const secret = getAuthSecret();
+  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24; // 24 jam
+  const payload = btoa(JSON.stringify({ ...data, exp }));
+  const sig = await sign(payload, `${secret}::nadi-verify-secret`);
+  return `${payload}.${sig}`;
+}
+
+export async function verifyEmailToken(
+  token: string,
+): Promise<{ name: string; email: string; passwordHash: string } | null> {
+  const secret = getAuthSecret();
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expectedSig = await sign(payload, `${secret}::nadi-verify-secret`);
+  if (!safeEqual(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(atob(payload)) as {
+      name?: string;
+      email?: string;
+      passwordHash?: string;
+      exp?: number;
+    };
+    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    if (!parsed.name || !parsed.email || !parsed.passwordHash) return null;
+    return { name: parsed.name, email: parsed.email, passwordHash: parsed.passwordHash };
   } catch {
     return null;
   }

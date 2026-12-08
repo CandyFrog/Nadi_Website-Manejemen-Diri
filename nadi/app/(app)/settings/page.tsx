@@ -5,11 +5,10 @@ import { Download, FileSpreadsheet, Moon, RotateCcw, Sun, Upload, User } from "l
 import { PageHeader } from "@/components/ui";
 import { useStore } from "@/lib/useStore";
 import { BACKUP_KEYS, exportAllJson, exportTasksCsv, exportTransactionsCsv, importAllJson } from "@/lib/backup";
-import { createSupabaseBrowser } from "@/lib/supabase/client";
-import { seedDemoData } from "@/lib/seed";
+import { getCookieUser } from "@/lib/utils";
 
 export default function SettingsPage() {
-  const [profileName, setProfileName, r1] = useStore<string>("profile_name", "Pengguna");
+  const [profileName, setProfileName, r1] = useStore<string>("profile_name", "");
   const [theme, setTheme, r2] = useStore<"light" | "dark">("theme", "light");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -26,6 +25,21 @@ export default function SettingsPage() {
     window.addEventListener("nadi:theme-change", onTheme);
     return () => window.removeEventListener("nadi:theme-change", onTheme);
   }, [setTheme]);
+
+  useEffect(() => {
+    if (!r1) return;
+    if (!profileName.trim() || profileName === "Pengguna") {
+      const u = getCookieUser();
+      if (u?.name) {
+        setProfileName(u.name);
+        try {
+          localStorage.setItem("nadi:profile_name", JSON.stringify(u.name));
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }, [r1, profileName, setProfileName]);
 
   if (!r1 || !r2) return <div className="h-64" />;
 
@@ -44,15 +58,6 @@ export default function SettingsPage() {
       /* ignore */
     }
     window.dispatchEvent(new Event("nadi:profile-change"));
-
-    const supabase = createSupabaseBrowser();
-    if (supabase && nextName.trim()) {
-      supabase.auth.getUser().then(({ data: { user } }) => {
-        if (user) {
-          supabase.from("profiles").update({ display_name: nextName.trim() }).eq("id", user.id);
-        }
-      });
-    }
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -75,11 +80,13 @@ export default function SettingsPage() {
     location.reload();
   };
 
+  const cookieUser = getCookieUser();
+
   return (
     <>
       <PageHeader
         title="Pengaturan & Backup"
-        subtitle="Atur profil, tema tampilan, dan export/import seluruh data lokal."
+        subtitle="Atur profil akun, tema tampilan, dan export/import seluruh data."
       />
 
       {msg && (
@@ -93,6 +100,24 @@ export default function SettingsPage() {
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             <User size={18} /> Profil &amp; Tampilan
           </h2>
+
+          {cookieUser?.email && (
+            <div className="flex items-center gap-3 rounded-2xl bg-paper/70 px-3.5 py-2.5">
+              {cookieUser.picture ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={cookieUser.picture} alt="" className="h-9 w-9 rounded-full object-cover ring-2 ring-pink-300" />
+              ) : (
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-amber-400 text-sm font-bold text-white">
+                  {(profileName || cookieUser.name || "U").slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{profileName || cookieUser.name}</p>
+                <p className="truncate text-xs text-muted">{cookieUser.email}</p>
+              </div>
+            </div>
+          )}
+
           <div>
             <label htmlFor="p-name" className="label">Nama tampilan</label>
             <input
@@ -132,7 +157,7 @@ export default function SettingsPage() {
             <Download size={18} /> Backup &amp; Export Data
           </h2>
           <p className="text-sm text-muted">
-            Semua data tersimpan di browser (`localStorage`). Simpan backup JSON secara berkala agar aman saat pindah perangkat.
+            Simpan backup JSON secara berkala agar aman saat pindah perangkat.
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             <button type="button" onClick={exportAllJson} className="btn btn-primary">
@@ -153,17 +178,7 @@ export default function SettingsPage() {
             </button>
           </div>
 
-          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-            <button
-              type="button"
-              onClick={() => {
-                seedDemoData();
-                location.reload();
-              }}
-              className="btn btn-ghost text-xs"
-            >
-              Isi Data Contoh
-            </button>
+          <div className="border-t border-line pt-3">
             <button type="button" onClick={resetAll} className="btn btn-danger text-xs">
               <RotateCcw size={14} /> Reset Semua Data
             </button>

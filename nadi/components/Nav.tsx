@@ -7,8 +7,7 @@ import {
   BookOpen, CalendarDays, Clock, Dumbbell, LayoutDashboard, ListChecks, LogOut,
   Moon, Search, Settings, StickyNote, Sun, Target, Users, Wallet,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { createSupabaseBrowser } from "@/lib/supabase/client";
+import { cn, getCookieUser } from "@/lib/utils";
 
 const items = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -38,27 +37,15 @@ export default function Nav() {
         document.documentElement.classList.toggle("dark", isDark);
         setDark(isDark);
 
-        const match = document.cookie.match(/(?:^|; )nadi_user=([^;]*)/);
-        if (match) {
-          const u = JSON.parse(decodeURIComponent(match[1])) as { name?: string; picture?: string };
-          if (u.name) setProfile(u.name);
-          if (u.picture) setAvatar(u.picture);
-          return;
-        }
+        const u = getCookieUser();
+        if (u?.picture) setAvatar(u.picture);
+
         const p = JSON.parse(localStorage.getItem("nadi:profile_name") || '""');
-        if (typeof p === "string" && p.trim()) {
+        if (typeof p === "string" && p.trim() && p.trim() !== "Pengguna") {
           setProfile(p.trim());
-        } else {
-          const supabase = createSupabaseBrowser();
-          if (supabase) {
-            supabase.auth.getUser().then(({ data: { user } }) => {
-              if (!user) return;
-              const metaName = (user.user_metadata?.full_name as string) || user.email?.split("@")[0];
-              if (metaName) setProfile(metaName);
-              const pic = user.user_metadata?.avatar_url as string | undefined;
-              if (pic) setAvatar(pic);
-            });
-          }
+        } else if (u?.name) {
+          setProfile(u.name);
+          localStorage.setItem("nadi:profile_name", JSON.stringify(u.name));
         }
       } catch {
         /* ignore */

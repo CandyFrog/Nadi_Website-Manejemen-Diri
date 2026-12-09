@@ -8,6 +8,7 @@ import {
   Moon, Search, Settings, StickyNote, Sun, Target, Users, Wallet,
 } from "lucide-react";
 import { cn, getCookieUser } from "@/lib/utils";
+import { getStorageKey } from "@/lib/useStore";
 
 const items = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -40,12 +41,13 @@ export default function Nav() {
         const u = getCookieUser();
         if (u?.picture) setAvatar(u.picture);
 
-        const p = JSON.parse(localStorage.getItem("nadi:profile_name") || '""');
+        const pKey = getStorageKey("profile_name");
+        const p = JSON.parse(localStorage.getItem(pKey) || '""');
         if (typeof p === "string" && p.trim() && p.trim() !== "Pengguna") {
           setProfile(p.trim());
         } else if (u?.name) {
           setProfile(u.name);
-          localStorage.setItem("nadi:profile_name", JSON.stringify(u.name));
+          localStorage.setItem(pKey, JSON.stringify(u.name));
         }
       } catch {
         /* ignore */

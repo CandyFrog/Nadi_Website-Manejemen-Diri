@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   }
 
   const identifier = (body.username ?? "").trim();
-  const registered = identifier ? findUserByEmailOrName(identifier) : undefined;
+  const registered = identifier ? await findUserByEmailOrName(identifier) : undefined;
   if (registered && body.password && verifyPassword(body.password, registered.passwordHash)) {
     if (isSmtpEnabled() && registered.verified === false) {
       return NextResponse.json(

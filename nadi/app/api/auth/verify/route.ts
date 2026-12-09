@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL("/login?error=verify_expired", req.url));
   }
 
-  createUser(data.name, data.email, data.passwordHash, { isHashed: true, verified: true });
+  await createUser(data.name, data.email, data.passwordHash, { isHashed: true, verified: true });
   return NextResponse.redirect(
     new URL(`/login?verified=1&email=${encodeURIComponent(data.email)}`, req.url),
   );

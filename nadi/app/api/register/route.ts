@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Password minimal 6 karakter." }, { status: 400 });
   }
 
-  const existing = findUserByEmailOrName(email);
+  const existing = await findUserByEmailOrName(email);
   if (existing && existing.verified) {
     return NextResponse.json({ ok: false, error: "Email sudah terdaftar. Silakan masuk." }, { status: 409 });
   }
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const smtpReady = isSmtpEnabled();
 
   if (smtpReady) {
-    createUser(name, email, passwordHash, { isHashed: true, verified: false });
+    await createUser(name, email, passwordHash, { isHashed: true, verified: false });
     const token = await createVerifyToken({ name, email, passwordHash });
     const verifyUrl = new URL(`/api/auth/verify?token=${encodeURIComponent(token)}`, req.url).toString();
     try {
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
   }
 
   // Jika SMTP belum diisi di .env, langsung aktifkan akun
-  const created = createUser(name, email, passwordHash, { isHashed: true, verified: true });
+  const created = await createUser(name, email, passwordHash, { isHashed: true, verified: true });
   if (!created.ok) {
     return NextResponse.json({ ok: false, error: created.error }, { status: 409 });
   }

@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
   }
 
   const displayName = profile.name || profile.email || "Pengguna";
-  const savedUser = upsertGoogleUser(displayName, profile.email || "", profile.picture || "");
+  const savedUser = await upsertGoogleUser(displayName, profile.email || "", profile.picture || "");
   const maxAge = 60 * 60 * 24 * 30;
   const session = await createSessionToken(savedUser.name, maxAge, {
     id: savedUser.id,

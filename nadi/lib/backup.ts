@@ -1,4 +1,5 @@
 import { dateKey } from "./utils";
+import { getStorageKey } from "./useStore";
 import type { Task, Transaction } from "./types";
 
 export const BACKUP_KEYS = [
@@ -16,13 +17,14 @@ export const BACKUP_KEYS = [
   "notes",
   "reflections",
   "profile_name",
+  "social_privacy",
   "theme",
 ] as const;
 
 export function exportAllJson() {
   const data: Record<string, unknown> = {};
   for (const key of BACKUP_KEYS) {
-    const raw = localStorage.getItem(`nadi:${key}`);
+    const raw = localStorage.getItem(getStorageKey(key));
     if (raw !== null) {
       try {
         data[key] = JSON.parse(raw);
@@ -47,7 +49,15 @@ export function importAllJson(jsonText: string): { ok: boolean; count: number; e
     let count = 0;
     for (const key of BACKUP_KEYS) {
       if (key in source) {
-        localStorage.setItem(`nadi:${key}`, JSON.stringify(source[key]));
+        const val = source[key];
+        localStorage.setItem(getStorageKey(key), JSON.stringify(val));
+        if (key !== "theme") {
+          fetch("/api/store", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key, value: val }),
+          }).catch(() => {});
+        }
         count++;
       }
     }
@@ -61,7 +71,7 @@ export function importAllJson(jsonText: string): { ok: boolean; count: number; e
 }
 
 export function exportTransactionsCsv() {
-  const raw = localStorage.getItem("nadi:tx");
+  const raw = localStorage.getItem(getStorageKey("tx"));
   const rows: Transaction[] = raw ? (JSON.parse(raw) as Transaction[]) : [];
   const header = ["Tanggal", "Tipe", "Kategori", "Nominal", "Catatan"];
   const lines = rows.map((t) =>
@@ -71,7 +81,7 @@ export function exportTransactionsCsv() {
 }
 
 export function exportTasksCsv() {
-  const raw = localStorage.getItem("nadi:tasks");
+  const raw = localStorage.getItem(getStorageKey("tasks"));
   const rows: Task[] = raw ? (JSON.parse(raw) as Task[]) : [];
   const header = ["Judul", "Kategori", "Deadline", "Status", "Deskripsi"];
   const lines = rows.map((t) =>

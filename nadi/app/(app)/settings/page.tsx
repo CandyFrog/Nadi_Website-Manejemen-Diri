@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Moon, RotateCcw, Sun, Upload, User } from "lucide-react";
 import { PageHeader } from "@/components/ui";
-import { useStore } from "@/lib/useStore";
+import { useStore, getStorageKey } from "@/lib/useStore";
 import { BACKUP_KEYS, exportAllJson, exportTasksCsv, exportTransactionsCsv, importAllJson } from "@/lib/backup";
 import { getCookieUser } from "@/lib/utils";
 
@@ -33,7 +33,7 @@ export default function SettingsPage() {
       if (u?.name) {
         setProfileName(u.name);
         try {
-          localStorage.setItem("nadi:profile_name", JSON.stringify(u.name));
+          localStorage.setItem(getStorageKey("profile_name"), JSON.stringify(u.name));
         } catch {
           /* ignore */
         }
@@ -53,7 +53,7 @@ export default function SettingsPage() {
   const updateProfileName = (nextName: string) => {
     setProfileName(nextName);
     try {
-      localStorage.setItem("nadi:profile_name", JSON.stringify(nextName));
+      localStorage.setItem(getStorageKey("profile_name"), JSON.stringify(nextName));
     } catch {
       /* ignore */
     }
@@ -76,7 +76,7 @@ export default function SettingsPage() {
 
   const resetAll = () => {
     if (!confirm("Yakin hapus semua data lokal Nadi? Pastikan kamu sudah Export Backup terlebih dahulu.")) return;
-    for (const k of BACKUP_KEYS) localStorage.removeItem(`nadi:${k}`);
+    for (const k of BACKUP_KEYS) localStorage.removeItem(getStorageKey(k));
     location.reload();
   };
 
